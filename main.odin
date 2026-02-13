@@ -13,28 +13,28 @@ main_window_callback :: proc "system" (
 	result: win.LRESULT = 0
 
 	switch message {
-	case win.WM_SIZE:
-		win.OutputDebugStringW("WM_SIZE\n")
-	case win.WM_DESTROY:
-		win.OutputDebugStringW("WM_DESTROY\n")
-	case win.WM_CLOSE:
-		win.OutputDebugStringW("WM_CLOSE\n")
-	case win.WM_ACTIVATEAPP:
-		win.OutputDebugStringW("WM_ACTIVATEAPP\n")
-	case win.WM_PAINT:
-		paint: win.PAINTSTRUCT
-		device_context := win.BeginPaint(window, &paint)
+		case win.WM_SIZE:
+			win.OutputDebugStringW("WM_SIZE\n")
+		case win.WM_DESTROY:
+			win.OutputDebugStringW("WM_DESTROY\n")
+		case win.WM_CLOSE:
+			win.OutputDebugStringW("WM_CLOSE\n")
+		case win.WM_ACTIVATEAPP:
+			win.OutputDebugStringW("WM_ACTIVATEAPP\n")
+		case win.WM_PAINT:
+			paint: win.PAINTSTRUCT
+			device_context := win.BeginPaint(window, &paint)
 
-		x := paint.rcPaint.left
-		y := paint.rcPaint.top
-		height := paint.rcPaint.bottom - paint.rcPaint.top
-		width := paint.rcPaint.right - paint.rcPaint.left
+			x := paint.rcPaint.left
+			y := paint.rcPaint.top
+			height := paint.rcPaint.bottom - paint.rcPaint.top
+			width := paint.rcPaint.right - paint.rcPaint.left
 
-		win.PatBlt(device_context, x, y, width, height, win.WHITENESS)
+			win.PatBlt(device_context, x, y, width, height, win.WHITENESS)
 
-		win.EndPaint(window, &paint)
-	case:
-		result = win.DefWindowProcW(window, message, w_param, l_param)
+			win.EndPaint(window, &paint)
+		case:
+			result = win.DefWindowProcW(window, message, w_param, l_param)
 	}
 
 	return result
