@@ -1,28 +1,40 @@
 package main
 
-import "core:sys/windows"
 import "core:fmt"
 import "core:mem"
+import win "core:sys/windows"
 
 main_window_callback :: proc "system" (
-	window: windows.HWND,
-	message: windows.UINT,
-	w_param: windows.WPARAM,
-	l_param: windows.LPARAM,
-) -> windows.LRESULT {
-	result: windows.LRESULT = 0
+	window: win.HWND,
+	message: win.UINT,
+	w_param: win.WPARAM,
+	l_param: win.LPARAM,
+) -> win.LRESULT {
+	result: win.LRESULT = 0
 
 	switch message {
-	case windows.WM_SIZE:
-		windows.OutputDebugStringW("WM_SIZE")
-	case windows.WM_DESTROY:
-		windows.OutputDebugStringW("WM_DESTROY")
-	case windows.WM_CLOSE:
-		windows.OutputDebugStringW("WM_CLOSE")
-	case windows.WM_ACTIVATEAPP:
-		windows.OutputDebugStringW("WM_ACTIVATEAPP")
+	case win.WM_SIZE:
+		win.OutputDebugStringW("WM_SIZE\n")
+	case win.WM_DESTROY:
+		win.OutputDebugStringW("WM_DESTROY\n")
+	case win.WM_CLOSE:
+		win.OutputDebugStringW("WM_CLOSE\n")
+	case win.WM_ACTIVATEAPP:
+		win.OutputDebugStringW("WM_ACTIVATEAPP\n")
+	case win.WM_PAINT:
+		paint: win.PAINTSTRUCT
+		device_context := win.BeginPaint(window, &paint)
+
+		x := paint.rcPaint.left
+		y := paint.rcPaint.top
+		height := paint.rcPaint.bottom - paint.rcPaint.top
+		width := paint.rcPaint.right - paint.rcPaint.left
+
+		win.PatBlt(device_context, x, y, width, height, win.WHITENESS)
+
+		win.EndPaint(window, &paint)
 	case:
-		result = windows.DefWindowProcW(window, message, w_param, l_param)
+		result = win.DefWindowProcW(window, message, w_param, l_param)
 	}
 
 	return result
@@ -59,28 +71,64 @@ main :: proc() {
 
 	// 1. Get hInstance
 	// In Win32, the instance handle is just the base address of the module (the EXE).
-	h_instance := windows.HINSTANCE(windows.GetModuleHandleW(nil))
+	h_instance := win.HINSTANCE(win.GetModuleHandleW(nil))
 
 	// 2. hPrevInstance
 	// This has no meaning in modern Windows and is always nil.
-	prev_instance: windows.HINSTANCE = nil
+	prev_instance: win.HINSTANCE = nil
 
 	// 3. lpCmdLine
 	// You can use Odin's built-in os.args for a slice of strings,
 	// or call the Windows API if you want the raw string.
-	cmd_line := windows.GetCommandLineW()
+	cmd_line := win.GetCommandLineW()
 
 	// 4. nCmdShow
 	// Usually, you can just use SW_SHOWDEFAULT or SW_SHOWNORMAL.
-	n_cmd_show: i32 = windows.SW_SHOWDEFAULT
+	n_cmd_show: i32 = win.SW_SHOWDEFAULT
 
 	// ** END Define WinMain Parameters ** //
 
-	window_class: windows.WNDCLASSW = {
+	window_class: win.WNDCLASSW = {
 		// TODO: Check later
-		style         = windows.CS_OWNDC | windows.CS_HREDRAW | windows.CS_VREDRAW,
+		style         = win.CS_OWNDC | win.CS_HREDRAW | win.CS_VREDRAW,
 		lpfnWndProc   = main_window_callback,
 		hInstance     = h_instance,
 		lpszClassName = "SporkWindowClass",
+	}
+
+	if (win.RegisterClassW(&window_class) != 0) {
+		window_handle := win.CreateWindowExW(
+			0,
+			window_class.lpszClassName,
+			"Spork",
+			win.WS_OVERLAPPEDWINDOW | win.WS_VISIBLE,
+			win.CW_USEDEFAULT,
+			win.CW_USEDEFAULT,
+			win.CW_USEDEFAULT,
+			win.CW_USEDEFAULT,
+			nil,
+			nil,
+			h_instance,
+			nil,
+		)
+
+		if (window_handle != nil) {
+			for {
+				message: win.MSG
+				message_result := win.GetMessageW(&message, nil, 0, 0)
+				if (message_result > 0) {
+					win.TranslateMessage(&message)
+					win.DispatchMessageW(&message)
+				} else {
+					break
+				}
+
+			}
+		} else {
+			// TODO: Logging
+		}
+
+	} else {
+		// TODO: Logging
 	}
 }
