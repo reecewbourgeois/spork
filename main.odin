@@ -169,6 +169,21 @@ win32_main_window_callback :: proc "system" (
 
 			win.EndPaint(window, &paint)
 
+		case win.WM_SYSKEYDOWN:
+			fallthrough
+		case win.WM_SYSKEYUP:
+			fallthrough
+		case win.WM_KEYDOWN:
+			fallthrough
+		case win.WM_KEYUP:
+			virtual_key_code := w_param
+			was_down := ((l_param & (1 << 30)) != 0)
+			is_down := ((l_param & (1 << 31)) == 0)
+
+			if (virtual_key_code == 'W') {
+				win.OutputDebugStringW("W Pressed\n")
+			}
+
 		case:
 			result = win.DefWindowProcW(window, message, w_param, l_param)
 	}
@@ -240,6 +255,8 @@ main :: proc() {
 
 	win32_resize_dib_section(&global_backbuffer, 1280, 720)
 
+	device_context := win.GetDC(window)
+
 	x_offset, y_offset: i32 = 0, 0
 	for global_running {
 		message: win.MSG
@@ -254,7 +271,6 @@ main :: proc() {
 
 		win32_render_weird_gradient(global_backbuffer, x_offset, y_offset)
 
-		device_context := win.GetDC(window)
 		dimensions := win32_get_window_dimension(window)
 		win32_display_buffer_in_window(
 			device_context,
@@ -266,8 +282,8 @@ main :: proc() {
 			dimensions.width,
 			dimensions.height,
 		)
-		win.ReleaseDC(window, device_context)
 
 		x_offset += 1
+		y_offset += 2
 	}
 }

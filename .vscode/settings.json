@@ -6,6 +6,7 @@
         "eprintf",
         "HINSTANCE",
         "HREDRAW",
+        "KEYUP",
         "lpbmi",
         "lpfn",
         "lpsz",
@@ -19,6 +20,7 @@
         "SHOWNORMAL",
         "Spork",
         "SRCCOPY",
+        "SYSKEYUP",
         "USEDEFAULT",
         "VREDRAW",
         "WNDCLASSW"

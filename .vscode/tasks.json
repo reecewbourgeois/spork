@@ -13,16 +13,29 @@
             ]
         },
         {
-            "label": "build",
+            "label": "build-d",
             "type": "shell",
-            "command": "odin build . -debug -out:build/debug.exe",
+            "command": "odin build . -debug -out:build/sporkd.exe",
             "group": "build"
         },
         {
-            "label": "Build",
+            "label": "build-r",
+            "type": "shell",
+            "command": "odin build . -out:build/spork.exe",
+            "group": "build"
+        },
+        {
+            "label": "Build-d",
             "dependsOn": [
                 "mkdir",
-                "build"
+                "build-d"
+            ]
+        },
+        {
+            "label": "Build-r",
+            "dependsOn": [
+                "mkdir",
+                "build-r"
             ]
         }
     ]

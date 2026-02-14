@@ -4,9 +4,19 @@
         {
             "type": "cppvsdbg",
             "request": "launch",
-            "preLaunchTask": "Build",
+            "preLaunchTask": "Build-d",
             "name": "Debug",
-            "program": "${workspaceFolder}/build/debug.exe",
+            "program": "${workspaceFolder}/build/sporkd.exe",
+            "args": [],
+            "cwd": "${workspaceFolder}",
+            "internalConsoleOptions": "openOnSessionStart"
+        },
+        {
+            "type": "cppvsdbg",
+            "request": "launch",
+            "preLaunchTask": "Build-r",
+            "name": "Release",
+            "program": "${workspaceFolder}/build/spork.exe",
             "args": [],
             "cwd": "${workspaceFolder}",
             "internalConsoleOptions": "openOnSessionStart"
