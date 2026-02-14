@@ -1,6 +1,8 @@
 {
     "cSpell.words": [
         "ACTIVATEAPP",
+        "backbuffer",
+        "BITMAPINFO",
         "eprintf",
         "HINSTANCE",
         "HREDRAW",

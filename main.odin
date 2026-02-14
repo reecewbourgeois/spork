@@ -5,22 +5,46 @@ import "core:fmt"
 import "core:mem"
 import win "core:sys/windows"
 
-// TODO: Global for now
-running: bool = true
-bytes_per_pixel: win.SIZE_T : 4
-bitmap_info: win.BITMAPINFO
-bitmap_memory: win.LPVOID
-bitmap_width: win.LONG
-bitmap_height: win.LONG
 
-render_weird_gradient :: proc(x_offset, y_offset: win.LONG) {
-	pitch := win.SIZE_T(bitmap_width) * bytes_per_pixel
+win32_offscreen_buffer :: struct {
+	info:            win.BITMAPINFO,
+	memory:          win.LPVOID,
+	width:           win.LONG,
+	height:          win.LONG,
+	bytes_per_pixel: win.SIZE_T,
+	pitch:           win.SIZE_T,
+}
+
+win32_window_dimension :: struct {
+	width, height: win.LONG,
+}
+
+// TODO: Global for now
+global_running: bool = true
+global_backbuffer: win32_offscreen_buffer
+
+win32_get_window_dimension :: proc(
+	window: win.HWND,
+) -> win32_window_dimension {
+	client_rect: win.RECT
+	win.GetClientRect(window, &client_rect)
+
+	width := client_rect.right - client_rect.left
+	height := client_rect.bottom - client_rect.top
+
+	return {width = width, height = height}
+}
+
+win32_render_weird_gradient :: proc(
+	buffer: win32_offscreen_buffer,
+	x_offset, y_offset: win.LONG,
+) {
 	// Treat the rawptr as a pointer to an array of bytes
-	row := ([^]u8)(bitmap_memory)
-	for y: win.LONG = 0; y < bitmap_height; y += 1 {
+	row := ([^]u8)(buffer.memory)
+	for y: win.LONG = 0; y < buffer.height; y += 1 {
 		pixel_row := ([^]u32)(row)
 
-		for x: win.LONG = 0; x < bitmap_width; x += 1 {
+		for x: win.LONG = 0; x < buffer.width; x += 1 {
 			/*
         		In Windows (Little Endian), a u32 0x00RRGGBB 
            		is stored in memory as bytes: [BB, GG, RR, AA]
@@ -34,49 +58,55 @@ render_weird_gradient :: proc(x_offset, y_offset: win.LONG) {
 		}
 
 		// C eq: row += pitch
-		row = row[int(pitch):]
+		row = row[int(buffer.pitch):]
 	}
 }
 
-win32_resize_dib_section :: proc(width, height: win.LONG) {
+win32_resize_dib_section :: proc(
+	buffer: ^win32_offscreen_buffer,
+	width, height: win.LONG,
+) {
 	// TODO: bulletproof this
 
-	if (bitmap_memory != nil) {
-		win.VirtualFree(bitmap_memory, 0, win.MEM_RELEASE)
+	if (buffer.memory != nil) {
+		win.VirtualFree(buffer.memory, 0, win.MEM_RELEASE)
 	}
 
-	bitmap_width = width
-	bitmap_height = height
+	buffer.width = width
+	buffer.height = height
+	buffer.bytes_per_pixel = 4
 
-	bitmap_info.bmiHeader = {
-		biSize        = size_of(bitmap_info.bmiHeader),
-		biWidth       = bitmap_width,
-		biHeight      = -bitmap_height, // Pixel rows go from top-left to bottom if negative
+	buffer.info.bmiHeader = {
+		biSize        = size_of(buffer.info.bmiHeader),
+		biWidth       = buffer.width,
+		biHeight      = -buffer.height, // Pixel rows go from top-left to bottom-left if negative
 		biPlanes      = 1,
 		biBitCount    = 32, // +8 bit padding for 4 byte alignment, RGB only needs 3 bytes
 		biCompression = win.BI_RGB,
 	}
 
-	bitmap_memory_size: win.SIZE_T =
-		bytes_per_pixel *
-		(win.SIZE_T(bitmap_width) * win.SIZE_T(bitmap_height))
-	bitmap_memory = win.VirtualAlloc(
+	bitmap_memory_size :=
+		buffer.bytes_per_pixel *
+		(win.SIZE_T(buffer.width) * win.SIZE_T(buffer.height))
+	buffer.memory = win.VirtualAlloc(
 		lpAddress = nil,
 		dwSize = bitmap_memory_size,
 		flAllocationType = win.MEM_COMMIT,
 		flProtect = win.PAGE_READWRITE,
 	)
 
+	buffer.pitch = win.SIZE_T(buffer.width) * buffer.bytes_per_pixel
+
 	// TODO: Clear to black
 }
 
-win32_update_window :: proc(
+win32_display_buffer_in_window :: proc(
 	device_context: win.HDC,
-	client_rect: win.RECT,
+	window_width, window_height: win.LONG,
+	buffer: ^win32_offscreen_buffer,
 	x, y, width, height: win.LONG,
 ) {
-	window_width := client_rect.right - client_rect.left
-	window_height := client_rect.bottom - client_rect.top
+	// TODO: Aspect ratio correction
 
 	win.StretchDIBits(
 		hdc = device_context,
@@ -86,10 +116,10 @@ win32_update_window :: proc(
 		DestHeight = window_height,
 		xSrc = 0,
 		ySrc = 0,
-		SrcWidth = bitmap_width,
-		SrcHeight = bitmap_height,
-		lpBits = bitmap_memory,
-		lpbmi = &bitmap_info,
+		SrcWidth = buffer.width,
+		SrcHeight = buffer.height,
+		lpBits = buffer.memory,
+		lpbmi = &buffer.info,
 		iUsage = win.DIB_RGB_COLORS,
 		rop = win.SRCCOPY,
 	)
@@ -107,21 +137,11 @@ win32_main_window_callback :: proc "system" (
 	switch message {
 		case win.WM_CLOSE:
 			// TODO: Handle with message
-			running = false
+			global_running = false
 
 		case win.WM_DESTROY:
 			// TODO: Handle with error, recreate?
-			running = false
-
-		case win.WM_SIZE:
-			client_rect: win.RECT
-			win.GetClientRect(window, &client_rect)
-
-			width := client_rect.right - client_rect.left
-			height := client_rect.bottom - client_rect.top
-
-			win32_resize_dib_section(width, height)
-			win.OutputDebugStringW("WM_SIZE\n")
+			global_running = false
 
 		case win.WM_ACTIVATEAPP:
 			win.OutputDebugStringW("WM_ACTIVATEAPP\n")
@@ -130,18 +150,17 @@ win32_main_window_callback :: proc "system" (
 			paint: win.PAINTSTRUCT
 			device_context := win.BeginPaint(window, &paint)
 
-
 			x := paint.rcPaint.left
 			y := paint.rcPaint.top
 			width := paint.rcPaint.right - paint.rcPaint.left
 			height := paint.rcPaint.bottom - paint.rcPaint.top
 
-			client_rect: win.RECT
-			win.GetClientRect(window, &client_rect)
-
-			win32_update_window(
+			dimensions := win32_get_window_dimension(window)
+			win32_display_buffer_in_window(
 				device_context,
-				client_rect,
+				dimensions.width,
+				dimensions.height,
+				&global_backbuffer,
 				x,
 				y,
 				width,
@@ -184,26 +203,8 @@ main :: proc() {
 	}
 	// ** END Watch for Memory Leaks ** //
 
-	// ** BEGIN Define WinMain Parameters ** //
-
-	// 1. Get hInstance
 	// In Win32, the instance handle is just the base address of the module (the EXE).
 	h_instance := win.HINSTANCE(win.GetModuleHandleW(nil))
-
-	// 2. hPrevInstance
-	// This has no meaning in modern Windows and is always nil.
-	prev_instance: win.HINSTANCE = nil
-
-	// 3. lpCmdLine
-	// You can use Odin's built-in os.args for a slice of strings,
-	// or call the Windows API if you want the raw string.
-	cmd_line := win.GetCommandLineW()
-
-	// 4. nCmdShow
-	// Usually, you can just use SW_SHOWDEFAULT or SW_SHOWNORMAL.
-	n_cmd_show: i32 = win.SW_SHOWDEFAULT
-
-	// ** END Define WinMain Parameters ** //
 
 	window_class: win.WNDCLASSW = {
 		style         = win.CS_HREDRAW | win.CS_VREDRAW,
@@ -237,32 +238,33 @@ main :: proc() {
 		return
 	}
 
+	win32_resize_dib_section(&global_backbuffer, 1280, 720)
+
 	x_offset, y_offset: i32 = 0, 0
-	for running {
+	for global_running {
 		message: win.MSG
 		for win.PeekMessageW(&message, nil, 0, 0, win.PM_REMOVE) {
 			if (message.message == win.WM_QUIT) {
-				running = false
+				global_running = false
 			}
 
 			win.TranslateMessage(&message)
 			win.DispatchMessageW(&message)
 		}
 
-		render_weird_gradient(x_offset, y_offset)
+		win32_render_weird_gradient(global_backbuffer, x_offset, y_offset)
 
 		device_context := win.GetDC(window)
-		client_rect: win.RECT
-		win.GetClientRect(window, &client_rect)
-		window_width := client_rect.right - client_rect.left
-		window_height := client_rect.bottom - client_rect.top
-		win32_update_window(
+		dimensions := win32_get_window_dimension(window)
+		win32_display_buffer_in_window(
 			device_context,
-			client_rect,
+			dimensions.width,
+			dimensions.height,
+			&global_backbuffer,
 			0,
 			0,
-			window_width,
-			window_height,
+			dimensions.width,
+			dimensions.height,
 		)
 		win.ReleaseDC(window, device_context)
 
