@@ -1,38 +1,119 @@
 package main
 
+import "base:runtime"
 import "core:fmt"
 import "core:mem"
 import win "core:sys/windows"
 
-main_window_callback :: proc "system" (
+// TODO: Global for now
+running: bool = true
+bitmap_info: win.BITMAPINFO
+bitmap_memory: ^win.VOID
+bitmap_handle: win.HBITMAP
+bitmap_device_context: win.HDC
+
+win32_resize_dib_section :: proc(width, height: win.LONG) {
+	// TODO: bulletproof this
+
+	// Free previous handle
+	if (bitmap_handle != nil) {
+		win.DeleteObject(win.HGDIOBJ(bitmap_handle))
+	}
+
+	// Create bitmap device context if none
+	if (bitmap_device_context == nil) {
+		// TODO: Recreate under special circumstances
+		bitmap_device_context = win.CreateCompatibleDC(nil)
+	}
+
+	bitmap_info.bmiHeader = {
+		biSize        = size_of(bitmap_info.bmiHeader),
+		biWidth       = width,
+		biHeight      = height,
+		biPlanes      = 1,
+		biBitCount    = 32,
+		biCompression = win.BI_RGB,
+	}
+
+	// TODO: Allocate ourselves?
+	bitmap_handle = win.CreateDIBSection(
+		hdc = bitmap_device_context,
+		pbmi = &bitmap_info,
+		usage = win.DIB_RGB_COLORS,
+		ppvBits = &bitmap_memory,
+		hSection = nil,
+		offset = 0,
+	)
+}
+
+win32_update_window :: proc(
+	device_context: win.HDC,
+	x, y, width, height: win.LONG,
+) {
+	win.StretchDIBits(
+		hdc = device_context,
+		xDest = x,
+		yDest = y,
+		DestWidth = width,
+		DestHeight = height,
+		xSrc = x,
+		ySrc = y,
+		SrcWidth = width,
+		SrcHeight = height,
+		lpBits = bitmap_memory^,
+		lpbmi = &bitmap_info,
+		iUsage = win.DIB_RGB_COLORS,
+		rop = win.SRCCOPY,
+	)
+}
+
+win32_main_window_callback :: proc "system" (
 	window: win.HWND,
 	message: win.UINT,
 	w_param: win.WPARAM,
 	l_param: win.LPARAM,
 ) -> win.LRESULT {
+	context = runtime.default_context()
 	result: win.LRESULT = 0
 
 	switch message {
-		case win.WM_SIZE:
-			win.OutputDebugStringW("WM_SIZE\n")
-		case win.WM_DESTROY:
-			win.OutputDebugStringW("WM_DESTROY\n")
 		case win.WM_CLOSE:
-			win.OutputDebugStringW("WM_CLOSE\n")
+			// TODO: Handle with message
+			running = false
+
+		case win.WM_DESTROY:
+			// TODO: Handle with error, recreate?
+			running = false
+
+		case win.WM_SIZE:
+			client_rect: win.RECT
+			win.GetClientRect(window, &client_rect)
+
+			width := client_rect.right - client_rect.left
+			height := client_rect.bottom - client_rect.top
+
+			win32_resize_dib_section(width, height)
+			win.OutputDebugStringW("WM_SIZE\n")
+
 		case win.WM_ACTIVATEAPP:
 			win.OutputDebugStringW("WM_ACTIVATEAPP\n")
+
 		case win.WM_PAINT:
 			paint: win.PAINTSTRUCT
 			device_context := win.BeginPaint(window, &paint)
 
+
 			x := paint.rcPaint.left
 			y := paint.rcPaint.top
-			height := paint.rcPaint.bottom - paint.rcPaint.top
 			width := paint.rcPaint.right - paint.rcPaint.left
+			height := paint.rcPaint.bottom - paint.rcPaint.top
+
+			win32_update_window(device_context, x, y, width, height)
 
 			win.PatBlt(device_context, x, y, width, height, win.WHITENESS)
 
 			win.EndPaint(window, &paint)
+
 		case:
 			result = win.DefWindowProcW(window, message, w_param, l_param)
 	}
@@ -89,46 +170,47 @@ main :: proc() {
 	// ** END Define WinMain Parameters ** //
 
 	window_class: win.WNDCLASSW = {
-		// TODO: Check later
-		style         = win.CS_OWNDC | win.CS_HREDRAW | win.CS_VREDRAW,
-		lpfnWndProc   = main_window_callback,
+		style         = win.CS_OWNDC | win.CS_HREDRAW | win.CS_VREDRAW, // TODO: Check later
+		lpfnWndProc   = win32_main_window_callback,
 		hInstance     = h_instance,
 		lpszClassName = "SporkWindowClass",
 	}
 
-	if (win.RegisterClassW(&window_class) != 0) {
-		window_handle := win.CreateWindowExW(
-			0,
-			window_class.lpszClassName,
-			"Spork",
-			win.WS_OVERLAPPEDWINDOW | win.WS_VISIBLE,
-			win.CW_USEDEFAULT,
-			win.CW_USEDEFAULT,
-			win.CW_USEDEFAULT,
-			win.CW_USEDEFAULT,
-			nil,
-			nil,
-			h_instance,
-			nil,
-		)
+	// TODO: Logging
+	if (win.RegisterClassW(&window_class) == 0) {
+		return
+	}
 
-		if (window_handle != nil) {
-			for {
-				message: win.MSG
-				message_result := win.GetMessageW(&message, nil, 0, 0)
-				if (message_result > 0) {
-					win.TranslateMessage(&message)
-					win.DispatchMessageW(&message)
-				} else {
-					break
-				}
+	window_handle := win.CreateWindowExW(
+		0,
+		window_class.lpszClassName,
+		"Spork",
+		win.WS_OVERLAPPEDWINDOW | win.WS_VISIBLE,
+		win.CW_USEDEFAULT,
+		win.CW_USEDEFAULT,
+		win.CW_USEDEFAULT,
+		win.CW_USEDEFAULT,
+		nil,
+		nil,
+		h_instance,
+		nil,
+	)
 
-			}
-		} else {
-			// TODO: Logging
+	// TODO: Logging
+	if (window_handle == nil) {
+		return
+	}
+
+	for running {
+		message: win.MSG
+		message_result := win.GetMessageW(&message, nil, 0, 0)
+
+		// <= because INT and not BOOL, just in case
+		if (message_result <= 0) {
+			break
 		}
 
-	} else {
-		// TODO: Logging
+		win.TranslateMessage(&message)
+		win.DispatchMessageW(&message)
 	}
 }

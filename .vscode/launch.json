@@ -8,7 +8,8 @@
             "name": "Debug",
             "program": "${workspaceFolder}/build/debug.exe",
             "args": [],
-            "cwd": "${workspaceFolder}"
+            "cwd": "${workspaceFolder}",
+            "internalConsoleOptions": "openOnSessionStart"
         }
     ]
 }
