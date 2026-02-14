@@ -7,60 +7,88 @@ import win "core:sys/windows"
 
 // TODO: Global for now
 running: bool = true
+bytes_per_pixel: win.SIZE_T : 4
 bitmap_info: win.BITMAPINFO
-bitmap_memory: ^win.VOID
-bitmap_handle: win.HBITMAP
-bitmap_device_context: win.HDC
+bitmap_memory: win.LPVOID
+bitmap_width: win.LONG
+bitmap_height: win.LONG
+
+render_weird_gradient :: proc(x_offset, y_offset: win.LONG) {
+	pitch := win.SIZE_T(bitmap_width) * bytes_per_pixel
+	// Treat the rawptr as a pointer to an array of bytes
+	row := ([^]u8)(bitmap_memory)
+	for y: win.LONG = 0; y < bitmap_height; y += 1 {
+		pixel_row := ([^]u32)(row)
+
+		for x: win.LONG = 0; x < bitmap_width; x += 1 {
+			/*
+        		In Windows (Little Endian), a u32 0x00RRGGBB 
+           		is stored in memory as bytes: [BB, GG, RR, AA]
+        	*/
+			blue := u32(u8(x + x_offset))
+			green := u32(u8(y + y_offset)) << 8
+			red := u32(0) << 16
+			alpha := u32(0) << 24
+
+			pixel_row[x] = blue | green | red | alpha
+		}
+
+		// C eq: row += pitch
+		row = row[int(pitch):]
+	}
+}
 
 win32_resize_dib_section :: proc(width, height: win.LONG) {
 	// TODO: bulletproof this
 
-	// Free previous handle
-	if (bitmap_handle != nil) {
-		win.DeleteObject(win.HGDIOBJ(bitmap_handle))
+	if (bitmap_memory != nil) {
+		win.VirtualFree(bitmap_memory, 0, win.MEM_RELEASE)
 	}
 
-	// Create bitmap device context if none
-	if (bitmap_device_context == nil) {
-		// TODO: Recreate under special circumstances
-		bitmap_device_context = win.CreateCompatibleDC(nil)
-	}
+	bitmap_width = width
+	bitmap_height = height
 
 	bitmap_info.bmiHeader = {
 		biSize        = size_of(bitmap_info.bmiHeader),
-		biWidth       = width,
-		biHeight      = height,
+		biWidth       = bitmap_width,
+		biHeight      = -bitmap_height, // Pixel rows go from top-left to bottom if negative
 		biPlanes      = 1,
-		biBitCount    = 32,
+		biBitCount    = 32, // +8 bit padding for 4 byte alignment, RGB only needs 3 bytes
 		biCompression = win.BI_RGB,
 	}
 
-	// TODO: Allocate ourselves?
-	bitmap_handle = win.CreateDIBSection(
-		hdc = bitmap_device_context,
-		pbmi = &bitmap_info,
-		usage = win.DIB_RGB_COLORS,
-		ppvBits = &bitmap_memory,
-		hSection = nil,
-		offset = 0,
+	bitmap_memory_size: win.SIZE_T =
+		bytes_per_pixel *
+		(win.SIZE_T(bitmap_width) * win.SIZE_T(bitmap_height))
+	bitmap_memory = win.VirtualAlloc(
+		lpAddress = nil,
+		dwSize = bitmap_memory_size,
+		flAllocationType = win.MEM_COMMIT,
+		flProtect = win.PAGE_READWRITE,
 	)
+
+	// TODO: Clear to black
 }
 
 win32_update_window :: proc(
 	device_context: win.HDC,
+	client_rect: win.RECT,
 	x, y, width, height: win.LONG,
 ) {
+	window_width := client_rect.right - client_rect.left
+	window_height := client_rect.bottom - client_rect.top
+
 	win.StretchDIBits(
 		hdc = device_context,
-		xDest = x,
-		yDest = y,
-		DestWidth = width,
-		DestHeight = height,
-		xSrc = x,
-		ySrc = y,
-		SrcWidth = width,
-		SrcHeight = height,
-		lpBits = bitmap_memory^,
+		xDest = 0,
+		yDest = 0,
+		DestWidth = window_width,
+		DestHeight = window_height,
+		xSrc = 0,
+		ySrc = 0,
+		SrcWidth = bitmap_width,
+		SrcHeight = bitmap_height,
+		lpBits = bitmap_memory,
 		lpbmi = &bitmap_info,
 		iUsage = win.DIB_RGB_COLORS,
 		rop = win.SRCCOPY,
@@ -108,9 +136,17 @@ win32_main_window_callback :: proc "system" (
 			width := paint.rcPaint.right - paint.rcPaint.left
 			height := paint.rcPaint.bottom - paint.rcPaint.top
 
-			win32_update_window(device_context, x, y, width, height)
+			client_rect: win.RECT
+			win.GetClientRect(window, &client_rect)
 
-			win.PatBlt(device_context, x, y, width, height, win.WHITENESS)
+			win32_update_window(
+				device_context,
+				client_rect,
+				x,
+				y,
+				width,
+				height,
+			)
 
 			win.EndPaint(window, &paint)
 
@@ -170,18 +206,18 @@ main :: proc() {
 	// ** END Define WinMain Parameters ** //
 
 	window_class: win.WNDCLASSW = {
-		style         = win.CS_OWNDC | win.CS_HREDRAW | win.CS_VREDRAW, // TODO: Check later
+		style         = win.CS_HREDRAW | win.CS_VREDRAW,
 		lpfnWndProc   = win32_main_window_callback,
 		hInstance     = h_instance,
 		lpszClassName = "SporkWindowClass",
 	}
 
 	// TODO: Logging
-	if (win.RegisterClassW(&window_class) == 0) {
+	if win.RegisterClassW(&window_class) == 0 {
 		return
 	}
 
-	window_handle := win.CreateWindowExW(
+	window := win.CreateWindowExW(
 		0,
 		window_class.lpszClassName,
 		"Spork",
@@ -197,20 +233,39 @@ main :: proc() {
 	)
 
 	// TODO: Logging
-	if (window_handle == nil) {
+	if window == nil {
 		return
 	}
 
+	x_offset, y_offset: i32 = 0, 0
 	for running {
 		message: win.MSG
-		message_result := win.GetMessageW(&message, nil, 0, 0)
+		for win.PeekMessageW(&message, nil, 0, 0, win.PM_REMOVE) {
+			if (message.message == win.WM_QUIT) {
+				running = false
+			}
 
-		// <= because INT and not BOOL, just in case
-		if (message_result <= 0) {
-			break
+			win.TranslateMessage(&message)
+			win.DispatchMessageW(&message)
 		}
 
-		win.TranslateMessage(&message)
-		win.DispatchMessageW(&message)
+		render_weird_gradient(x_offset, y_offset)
+
+		device_context := win.GetDC(window)
+		client_rect: win.RECT
+		win.GetClientRect(window, &client_rect)
+		window_width := client_rect.right - client_rect.left
+		window_height := client_rect.bottom - client_rect.top
+		win32_update_window(
+			device_context,
+			client_rect,
+			0,
+			0,
+			window_width,
+			window_height,
+		)
+		win.ReleaseDC(window, device_context)
+
+		x_offset += 1
 	}
 }

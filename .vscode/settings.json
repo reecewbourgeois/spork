@@ -1,16 +1,22 @@
 {
     "cSpell.words": [
         "ACTIVATEAPP",
+        "eprintf",
         "HINSTANCE",
         "HREDRAW",
+        "lpbmi",
         "lpfn",
         "lpsz",
         "OVERLAPPEDWINDOW",
         "OWNDC",
         "PAINTSTRUCT",
+        "rawptr",
+        "READWRITE",
+        "RRGGBB",
         "SHOWDEFAULT",
         "SHOWNORMAL",
         "Spork",
+        "SRCCOPY",
         "USEDEFAULT",
         "VREDRAW",
         "WNDCLASSW"
