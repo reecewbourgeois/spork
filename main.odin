@@ -179,6 +179,13 @@ win32_main_window_callback :: proc "system" (
 			virtual_key_code := w_param
 			was_down := ((l_param & (1 << 30)) != 0)
 			is_down := ((l_param & (1 << 31)) == 0)
+			alt_was_down := ((l_param & (1 << 29)) != 0)
+
+			// Keep Alt + F4 functionality
+			if(alt_was_down && virtual_key_code == win.VK_F4){
+				global_running = false
+				return result
+			}
 
 			if (virtual_key_code == 'W') {
 				win.OutputDebugStringW("W Pressed\n")
@@ -192,7 +199,7 @@ win32_main_window_callback :: proc "system" (
 }
 
 main :: proc() {
-	// ** BEGIN Watch for Memory Leaks ** //
+	//region Watch for Memory Leaks
 	// Lets wrap the context allocator with a tracking allocator
 	// This will track memory leaks from the context.allocator
 	track_alloc: mem.Tracking_Allocator
@@ -216,7 +223,7 @@ main :: proc() {
 		// The temp_allocator can be used to allocate temporary memory
 		free_all(context.temp_allocator)
 	}
-	// ** END Watch for Memory Leaks ** //
+	//endregion
 
 	// In Win32, the instance handle is just the base address of the module (the EXE).
 	h_instance := win.HINSTANCE(win.GetModuleHandleW(nil))
@@ -256,8 +263,8 @@ main :: proc() {
 	win32_resize_dib_section(&global_backbuffer, 1280, 720)
 
 	device_context := win.GetDC(window)
-
 	x_offset, y_offset: i32 = 0, 0
+
 	for global_running {
 		message: win.MSG
 		for win.PeekMessageW(&message, nil, 0, 0, win.PM_REMOVE) {

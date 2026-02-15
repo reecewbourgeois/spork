@@ -21,7 +21,7 @@
         {
             "label": "build-r",
             "type": "shell",
-            "command": "odin build . -out:build/spork.exe",
+            "command": "odin build . -subsystem:windows -o:speed -out:build/spork.exe",
             "group": "build"
         },
         {
