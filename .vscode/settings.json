@@ -13,6 +13,7 @@
         "OVERLAPPEDWINDOW",
         "OWNDC",
         "PAINTSTRUCT",
+        "println",
         "rawptr",
         "READWRITE",
         "RRGGBB",

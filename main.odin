@@ -182,7 +182,7 @@ win32_main_window_callback :: proc "system" (
 			alt_was_down := ((l_param & (1 << 29)) != 0)
 
 			// Keep Alt + F4 functionality
-			if(alt_was_down && virtual_key_code == win.VK_F4){
+			if (alt_was_down && virtual_key_code == win.VK_F4) {
 				global_running = false
 				return result
 			}
@@ -265,7 +265,14 @@ main :: proc() {
 	device_context := win.GetDC(window)
 	x_offset, y_offset: i32 = 0, 0
 
+	performance_frequency: win.LARGE_INTEGER 
+	win.QueryPerformanceFrequency(&performance_frequency)
+
+	last_counter: win.LARGE_INTEGER
+	win.QueryPerformanceCounter(&last_counter)
+
 	for global_running {
+
 		message: win.MSG
 		for win.PeekMessageW(&message, nil, 0, 0, win.PM_REMOVE) {
 			if (message.message == win.WM_QUIT) {
@@ -292,5 +299,16 @@ main :: proc() {
 
 		x_offset += 1
 		y_offset += 2
+
+		end_counter: win.LARGE_INTEGER
+		win.QueryPerformanceCounter(&end_counter)
+
+		// TODO: Display counter
+		counter_difference := end_counter - last_counter
+		fps := performance_frequency / counter_difference
+
+		fmt.println("FPS:", fps)
+
+		last_counter = end_counter
 	}
 }
