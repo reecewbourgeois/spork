@@ -46,7 +46,7 @@ win32_render_weird_gradient :: proc(
 
 		for x: win.LONG = 0; x < buffer.width; x += 1 {
 			/*
-        		In Windows (Little Endian), a u32 0x00RRGGBB 
+        		In Windows (Little Endian), a u32 0x00RRGGBB
            		is stored in memory as bytes: [BB, GG, RR, AA]
         	*/
 			blue := u32(u8(x + x_offset))
@@ -265,7 +265,7 @@ main :: proc() {
 	device_context := win.GetDC(window)
 	x_offset, y_offset: i32 = 0, 0
 
-	performance_frequency: win.LARGE_INTEGER 
+	performance_frequency: win.LARGE_INTEGER
 	win.QueryPerformanceFrequency(&performance_frequency)
 
 	last_counter: win.LARGE_INTEGER

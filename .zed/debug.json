@@ -1,0 +1,36 @@
+// Project-local debug tasks
+//
+// For more documentation on how to configure debug tasks,
+// see: https://zed.dev/docs/debugger
+[
+  {
+    "label": "Debug",
+    "adapter": "CodeLLDB",
+    "request": "launch",
+    "program": "./build/sporkd.exe",
+    "args": [],
+    "cwd": "./",
+    "build": {
+      "command": "cmd",
+      "args": [
+        "/C",
+        "if not exist .\\build mkdir .\\build && odin build . -debug -out:build/sporkd.exe"
+      ]
+    }
+  },
+  {
+    "label": "Release",
+    "adapter": "CodeLLDB",
+    "request": "launch",
+    "program": "./build/spork.exe",
+    "args": [],
+    "cwd": "./",
+    "build": {
+      "command": "cmd",
+      "args": [
+        "/C",
+        "if not exist .\\build mkdir .\\build && odin build . -subsystem:windows -o:speed -out:build/spork.exe"
+      ]
+    }
+  }
+]
